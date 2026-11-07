@@ -625,17 +625,20 @@ class AdaptableLinear(nn.Linear):
         same underlying array reference as the leaf it was cloned from.
         """
         self.weight = self.weight + (scale * delta.astype(mx.float32)).astype(self.weight.dtype)
-        # Force this merge to completion before returning, then drop the
-        # buffers it allocated. MLX is lazy: without this, N merges build one
-        # giant unevaluated graph that keeps every intermediate AND every
-        # superseded weight alive until the final eval -- measured as active
-        # memory climbing 50.7GB -> 97.2GB across a 256-target LoKr attach,
-        # which is what a real generation hit as a 118.6GB peak. The residual
-        # path never needed this because a low-rank pair is tiny; a full-size
-        # delta is not, so the merge path has to bound its own lifetime the
-        # same way the old merge loop's chunked eval/clear_cache did.
+        # Force this merge to completion before returning. MLX is lazy:
+        # without this, N merges build one giant unevaluated graph that keeps
+        # every intermediate AND every superseded weight alive until the final
+        # eval -- measured as active memory climbing 50.7GB -> 97.2GB across a
+        # 256-target LoKr attach, which is what a real generation hit as a
+        # 118.6GB peak. The residual path never needed this because a low-rank
+        # pair is tiny; a full-size delta is not, so the merge path has to
+        # bound its own lifetime. No mx.clear_cache() here: clearing the global
+        # MLX cache per merge is a driver-wide flush that would evict model
+        # weights too, and per-target eval already releases the superseded
+        # weight and the delta scratch. ASDX_LoraSchedule re-enters this path
+        # every scheduled step, so the per-merge flush was paid hundreds of
+        # times per generation.
         mx.eval(self.weight)
-        mx.clear_cache()
 
     def merge_bias_delta(self, delta: mx.array, scale: float) -> bool:
         """Merge a `[out]` bias delta into `.bias`, same one-time-merge
