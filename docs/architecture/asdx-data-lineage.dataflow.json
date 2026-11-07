@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Lignée des données — flux",
+    "output": "asdx-data-lineage.html",
+    "viewBox": [1080, 560],
+    "quality_profile": "showcase",
+    "views": [
+      { "id": "sources", "label": "Sources", "focus": ["checkpoint", "prompt", "image_in"], "note": "Checkpoint non fiable, prompt texte, image source." },
+      { "id": "inference", "label": "Inférence MLX", "focus": ["weights", "cond", "latent_in", "dit", "latent_out"], "note": "Poids, conditioning et latent convergent vers le DiT." },
+      { "id": "decode", "label": "Décodage + sortie", "focus": ["latent_out", "vae", "image_out"], "note": "Le latent débruité devient une image torch." }
+    ]
+  },
+  "stages": [
+    { "label": "Sources" },
+    { "label": "Préparation" },
+    { "label": "Inférence" },
+    { "label": "Décodage" },
+    { "label": "Sortie" }
+  ],
+  "nodes": [
+    { "id": "checkpoint", "type": "database", "label": "Checkpoint", "sublabel": "safetensors · GGUF", "stage": 0, "row": 0, "tag": "non fiable" },
+    { "id": "prompt", "type": "external", "label": "Prompt", "sublabel": "texte", "stage": 0, "row": 1 },
+    { "id": "image_in", "type": "external", "label": "Image source", "sublabel": "img2img", "stage": 0, "row": 2 },
+    { "id": "weights", "type": "backend", "label": "Poids MLX", "sublabel": "bf16 déquantisés", "stage": 1, "row": 0 },
+    { "id": "cond", "type": "backend", "label": "Conditioning", "sublabel": "CLIP / T5", "stage": 1, "row": 1 },
+    { "id": "latent_in", "type": "backend", "label": "Latent bruité", "sublabel": "mx.array", "stage": 1, "row": 2 },
+    { "id": "dit", "type": "backend", "label": "DiT", "sublabel": "forward", "stage": 2, "row": 1 },
+    { "id": "latent_out", "type": "backend", "label": "Latent débruité", "sublabel": "mx.array", "stage": 2, "row": 2 },
+    { "id": "vae", "type": "backend", "label": "VAE", "sublabel": "décodage", "stage": 3, "row": 1 },
+    { "id": "image_out", "type": "external", "label": "Image", "sublabel": "torch [B,H,W,C]", "stage": 4, "row": 1 }
+  ],
+  "flows": [
+    { "id": "dequant", "from": "checkpoint", "to": "weights", "label": "déquantisation", "classification": "poids", "variant": "emphasis" },
+    { "id": "encode-prompt", "from": "prompt", "to": "cond", "label": "encodage", "classification": "texte → tokens" },
+    { "id": "encode-image", "from": "image_in", "to": "latent_in", "label": "VAE encode", "classification": "pixels → latent", "variant": "dashed" },
+    { "id": "model-in", "from": "weights", "to": "dit", "label": "modèle", "classification": "poids", "variant": "emphasis", "via": [[380, 157], [380, 271]] },
+    { "id": "cond-in", "from": "cond", "to": "dit", "label": "conditioning", "classification": "tokens", "labelDy": -14 },
+    { "id": "latent-in", "from": "latent_in", "to": "dit", "label": "latent", "classification": "latent", "via": [[465, 385], [465, 271]] },
+    { "id": "latent-out", "from": "dit", "to": "latent_out", "label": "latent débruité", "classification": "latent", "variant": "emphasis", "labelDy": 28 },
+    { "id": "vae-in", "from": "latent_out", "to": "vae", "label": "latent", "classification": "latent" },
+    { "id": "image-out", "from": "vae", "to": "image_out", "label": "image", "classification": "pixels", "variant": "emphasis" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Chemin de données", "items": ["Les données avancent de gauche à droite à travers 5 stades", "Poids, conditioning et latent convergent vers le DiT", "Les libellés nomment les types de données, pas des verbes d'API"] },
+    { "dot": "rose", "title": "Frontière de confiance", "items": ["Le checkpoint est non fiable : déquantisation classée depuis l'en-tête", "Le format est déterminé par les marqueurs, jamais le dtype", "Un format inconnu refuse au lieu de deviner"] },
+    { "dot": "cyan", "title": "Conversions de framework", "items": ["mx.array en MLX pour l'inférence", "Retour en torch.Tensor [B,H,W,C] [0,1] à la sortie", "mx.eval() aux seuls points de pont"] }
+  ]
+}

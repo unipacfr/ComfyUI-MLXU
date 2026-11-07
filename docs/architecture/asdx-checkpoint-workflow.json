@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Chargement d'un checkpoint — workflow",
+    "output": "asdx-checkpoint-workflow.html",
+    "quality_profile": "showcase",
+    "views": [
+      { "id": "lecture-classif", "label": "Lecture + classification", "focus": ["header", "classify", "family"], "note": "L'en-tête safetensors est lu, le format est classé, la famille détectée." },
+      { "id": "build-mlx", "label": "Construction MLX", "focus": ["family", "dequant", "mlx_model"], "note": "La déquantisation porte la math de référence puis construit le modèle MLX." },
+      { "id": "refus", "label": "Refus", "focus": ["classify", "reject"], "note": "Un format non classable lève une erreur au lieu de deviner." }
+    ]
+  },
+  "lanes": [
+    { "id": "lecture", "label": "Lecture" },
+    { "id": "gates", "label": "Classification" },
+    { "id": "build", "label": "Construction MLX" }
+  ],
+  "phases": [
+    { "id": "read", "label": "Lecture", "fromCol": 0, "toCol": 0 },
+    { "id": "classify", "label": "Gates", "fromCol": 1, "toCol": 2, "variant": "emphasis" },
+    { "id": "build", "label": "Construction", "fromCol": 3, "toCol": 4 }
+  ],
+  "mainPath": ["header", "classify", "family", "dequant", "mlx_model"],
+  "nodes": [
+    { "id": "header", "lane": "lecture", "col": 0, "type": "database", "label": "En-tête safetensors", "sublabel": "marqueurs de clés", "width": 150 },
+    { "id": "classify", "lane": "gates", "col": 1, "type": "security", "label": "Classer quantification", "sublabel": "FP8 · INT8 · FP4 · GGUF", "tag": "gate", "width": 178 },
+    { "id": "family", "lane": "gates", "col": 2, "type": "backend", "label": "Détecter famille", "sublabel": "nom + clés", "width": 136 },
+    { "id": "dequant", "lane": "build", "col": 3, "type": "backend", "label": "Déquantiser", "sublabel": "math portée" },
+    { "id": "mlx_model", "lane": "build", "col": 4, "type": "backend", "label": "Modèle MLX", "sublabel": "poids bf16" },
+    { "id": "reject", "lane": "gates", "col": 3, "type": "security", "label": "Refus", "sublabel": "format inconnu", "tag": "raise" }
+  ],
+  "edges": [
+    { "from": "header", "to": "classify" },
+    { "from": "classify", "to": "family", "label": "classé" },
+    { "from": "classify", "to": "reject", "label": "non classable", "variant": "security", "role": "error" },
+    { "from": "family", "to": "dequant" },
+    { "from": "dequant", "to": "mlx_model" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Chemin principal", "items": ["L'en-tête est lu avant toute décision", "La classification précède la déquantisation"] },
+    { "dot": "rose", "title": "Gate de confiance", "items": ["Le format est classé depuis les marqueurs, jamais le dtype", "Un format non classable refuse au lieu de deviner"] }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Décodage VAE — cycle de vie",
+    "output": "asdx-vae-decode.html",
+    "viewBox": [1000, 640],
+    "quality_profile": "showcase",
+    "views": [
+      { "id": "decode-rail", "label": "Rail de décodage", "focus": ["idle", "decoding", "oom", "tiled", "done"], "note": "Le latent traverse le décodage VAE jusqu'à l'image." },
+      { "id": "oom-retry", "label": "Reprise OOM", "focus": ["oom", "tiled", "done", "failed"], "note": "Un OOM ou INT_MAX relance le décodage en tuiles ; l'échec reste explicite." }
+    ]
+  },
+  "lanes": [
+    { "id": "main", "label": "Décodage VAE" },
+    { "id": "terminal", "label": "Issue" }
+  ],
+  "states": [
+    { "id": "idle", "type": "start", "label": "En attente", "sublabel": "latent reçu", "lane": "main", "col": 0, "step": "01" },
+    { "id": "decoding", "type": "active", "label": "Décodage", "sublabel": "VAE MLX", "lane": "main", "col": 1, "step": "02" },
+    { "id": "oom", "type": "decision", "label": "OOM ?", "sublabel": "RuntimeError / INT_MAX", "lane": "main", "col": 2, "step": "03" },
+    { "id": "tiled", "type": "active", "label": "Tuilé", "sublabel": "reprise", "lane": "main", "col": 3, "step": "04" },
+    { "id": "done", "type": "success", "label": "Image", "sublabel": "torch [B,H,W,C]", "lane": "main", "col": 4, "step": "05" },
+    { "id": "failed", "type": "failure", "label": "Échec", "sublabel": "tiling insuffisant", "lane": "terminal", "col": 1 }
+  ],
+  "transitions": [
+    { "from": "idle", "to": "decoding" },
+    { "from": "decoding", "to": "oom" },
+    { "from": "oom", "to": "tiled", "label": "oui", "labelDy": 28 },
+    { "from": "oom", "to": "done", "label": "non", "route": "top-channel", "labelDy": -10 },
+    { "from": "tiled", "to": "done", "label": "ok", "labelDy": 28 },
+    { "from": "tiled", "to": "failed", "label": "échec", "variant": "security", "route": "straight", "fromSide": "bottom", "toSide": "top", "labelDy": 24 }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Rail principal", "items": ["Le latent traverse cinq phases ordonnées", "Le décodage MLX est l'étape active"] },
+    { "dot": "amber", "title": "Reprise OOM", "items": ["Un OOM ou INT_MAX relance en tuiles", "Au-delà de ~1723px la matrice d'attention dépasse INT_MAX"] },
+    { "dot": "rose", "title": "Échec explicite", "items": ["Si le tiling ne suffit pas, l'issue est un échec", "comfy ne reconnaît ni l'un ni l'autre sur Apple Silicon"] }
+  ]
+}

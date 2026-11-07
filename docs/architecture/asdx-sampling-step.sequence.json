@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Une étape d'échantillonnage — séquence",
+    "output": "asdx-sampling-step.html",
+    "viewBox": [1000, 510],
+    "quality_profile": "showcase",
+    "views": [
+      { "id": "preparation", "label": "Préparation", "focus": ["sampler", "scheduler", "cache"], "note": "Le scheduler fournit sigma, le cache décide du calcul." },
+      { "id": "forward", "label": "Forward + mise à jour", "focus": ["sampler", "model", "latent", "cache"], "note": "Le DiT calcule le bruit, le latent est mis à jour, le résidu est stocké." }
+    ]
+  },
+  "participants": [
+    { "id": "sampler", "type": "backend", "label": "Sampler", "sublabel": "MLX · boucle" },
+    { "id": "scheduler", "type": "backend", "label": "Scheduler", "sublabel": "sigma" },
+    { "id": "cache", "type": "database", "label": "SeaCache", "sublabel": "saut d'étape" },
+    { "id": "model", "type": "backend", "label": "DiT", "sublabel": "forward MLX" },
+    { "id": "latent", "type": "database", "label": "Latent", "sublabel": "mx.array" }
+  ],
+  "segments": [
+    { "from": 160, "to": 276, "label": "Préparation" },
+    { "from": 284, "to": 402, "label": "Forward + mise à jour" }
+  ],
+  "messages": [
+    { "id": "get-sigma", "from": "sampler", "to": "scheduler", "y": 172, "label": "sigma(t)" },
+    { "id": "sigma", "from": "scheduler", "to": "sampler", "y": 202, "label": "sigma", "variant": "return" },
+    { "id": "check-skip", "from": "sampler", "to": "cache", "y": 234, "label": "check skip" },
+    { "id": "compute", "from": "cache", "to": "sampler", "y": 264, "label": "compute", "variant": "return" },
+    { "id": "forward", "from": "sampler", "to": "model", "y": 296, "label": "forward(latent, t, cond)", "variant": "emphasis" },
+    { "id": "noise", "from": "model", "to": "sampler", "y": 326, "label": "noise", "variant": "return" },
+    { "id": "update", "from": "sampler", "to": "latent", "y": 358, "label": "update latent" },
+    { "id": "store", "from": "sampler", "to": "cache", "y": 390, "label": "store residual", "variant": "dashed" }
+  ],
+  "activations": [
+    { "participant": "sampler", "from": 166, "to": 396, "type": "backend" },
+    { "participant": "scheduler", "from": 168, "to": 208, "type": "backend" },
+    { "participant": "cache", "from": 230, "to": 270, "type": "database" },
+    { "participant": "model", "from": 292, "to": 332, "type": "backend" },
+    { "participant": "latent", "from": 354, "to": 364, "type": "database" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Boucle MLX", "items": ["Chaque étape : sigma → forward → mise à jour du latent", "Le forward est le seul appel coûteux", "Tout reste en MLX, sans PyTorch dans le chemin chaud"] },
+    { "dot": "amber", "title": "Accélération SeaCache", "items": ["Le cache compare le résidu pour décider du saut", "Un saut évite un forward complet", "Requiert euler / ddim (appel sans état par étape)"] },
+    { "dot": "cyan", "title": "Mémoire", "items": ["mx.eval() aux points de pont seulement", "Le résidu est stocké pour l'étape suivante", "mx.clear_cache() après la fin de l'échantillonnage"] }
+  ]
+}

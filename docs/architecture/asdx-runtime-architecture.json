@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ASDX — Architecture d'exécution",
+    "output": "asdx-runtime-architecture.html",
+    "quality_profile": "showcase",
+    "viewBox": [1180, 560],
+    "views": [
+      {
+        "id": "chemin-principal",
+        "label": "Chemin principal",
+        "focus": ["comfyui", "nodes", "loader", "conditioning", "bridge", "native", "sampler", "vae"],
+        "note": "Le flux de génération, de l'hôte ComfyUI jusqu'aux pixels décodés."
+      },
+      {
+        "id": "frontieres",
+        "label": "Frontières de confiance",
+        "focus": ["loader", "models", "bridge", "mlx", "torch"],
+        "note": "Checkpoint non fiable lu depuis le disque, et pont MPS↔MLX entre les deux frameworks."
+      }
+    ]
+  },
+  "components": [
+    { "id": "comfyui", "type": "external", "label": "ComfyUI", "sublabel": "hôte :8188", "pos": [40, 100], "size": [150, 72] },
+    { "id": "nodes", "type": "backend", "label": "Couche de nœuds ASDX", "sublabel": "V3 API · 30+ nœuds", "pos": [250, 100], "size": [150, 72] },
+    { "id": "loader", "type": "backend", "label": "Chargeurs de modèles", "sublabel": "Diffusion · CLIP · VAE", "pos": [460, 100], "size": [150, 72] },
+    { "id": "conditioning", "type": "backend", "label": "Conditionnement", "sublabel": "encodage CLIP / T5", "pos": [670, 100], "size": [150, 72] },
+    { "id": "models", "type": "database", "label": "Fichiers modèles", "sublabel": "safetensors · GGUF", "pos": [460, 280], "size": [150, 72], "tag": "non fiable" },
+    { "id": "vae", "type": "backend", "label": "VAE MLX", "sublabel": "décodage · tiling", "pos": [40, 460], "size": [150, 72] },
+    { "id": "sampler", "type": "backend", "label": "Sampler MLX", "sublabel": "solvers · SeaCache", "pos": [250, 460], "size": [150, 72] },
+    { "id": "native", "type": "backend", "label": "Cœur MLX natif", "sublabel": "FLUX · Krea2 · SDXL · …", "pos": [460, 460], "size": [150, 72] },
+    { "id": "bridge", "type": "backend", "label": "Pont MPS↔MLX", "sublabel": "mx.eval() à la frontière", "pos": [670, 460], "size": [150, 72] },
+    { "id": "mlx", "type": "external", "label": "MLX", "sublabel": "mémoire unifiée", "pos": [950, 100], "size": [150, 72] },
+    { "id": "torch", "type": "external", "label": "PyTorch MPS", "sublabel": "I/O tenseurs ComfyUI", "pos": [950, 460], "size": [150, 72] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Cœur d'inférence MLX", "wraps": ["bridge", "native", "sampler", "vae"] },
+    { "kind": "security-group", "label": "Checkpoint non fiable (octets disque)", "wraps": ["models"] }
+  ],
+  "connections": [
+    { "id": "host-imports", "from": "comfyui", "to": "nodes", "label": "import", "variant": "emphasis" },
+    { "id": "nodes-loader", "from": "nodes", "to": "loader" },
+    { "id": "loader-cond", "from": "loader", "to": "conditioning" },
+    { "id": "cond-bridge", "from": "conditioning", "to": "bridge", "label": "→ MLX", "labelAt": [745, 186] },
+    { "id": "bridge-native", "from": "bridge", "to": "native" },
+    { "id": "native-sampler", "from": "native", "to": "sampler" },
+    { "id": "sampler-vae", "from": "sampler", "to": "vae", "label": "latent" },
+    { "id": "loader-models", "from": "loader", "to": "models", "label": "checkpoint", "variant": "security", "labelAt": [535, 186] },
+    { "id": "bridge-mlx", "from": "bridge", "to": "mlx", "label": "compute" },
+    { "id": "bridge-torch", "from": "bridge", "to": "torch", "label": "MPS", "labelDy": 12 }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Pipeline MLX",
+      "items": [
+        "Boucle de diffusion 100 % MLX, sans PyTorch dans le chemin chaud",
+        "mx.eval() aux seuls points de pont, mx.clear_cache() entre les phases",
+        "float16 / bfloat16 natifs ; torch.float16 évité sur MPS (NaN)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Familles de modèles",
+      "items": [
+        "FLUX.1, Krea2, Z-Image, Flux2/Klein, SDXL, Qwen Image 2.1, MiniMax H3",
+        "Famille auto-détectée depuis le nom de fichier et les clés du checkpoint",
+        "Latents 4 / 16 / 64 / 128 canaux selon la famille"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Frontières de confiance",
+      "items": [
+        "Extension tierce exécutée dans le processus hôte ComfyUI",
+        "Format de quantification classé depuis les marqueurs de l'en-tête safetensors, jamais deviné depuis le dtype",
+        "Pont MPS↔MLX : conversion de tenseurs aux frontières de framework"
+      ]
+    }
+  ]
+}
