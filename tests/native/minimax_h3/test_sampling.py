@@ -30,7 +30,7 @@ MiniMaxH3Model = model_mod.MiniMaxH3Model
 minimax_h3_sigma_schedule = sampling_mod.minimax_h3_sigma_schedule
 run_minimax_h3_sampling = sampling_mod.run_minimax_h3_sampling
 
-_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI")
+_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI")
 _COMFYUI_VENV_SITE_PACKAGES = _COMFYUI_ROOT / ".venv" / "lib" / "python3.13" / "site-packages"
 
 

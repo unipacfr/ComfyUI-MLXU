@@ -4,7 +4,7 @@ Each side loads an ~8 GB float32 copy of the checkpoint, so run the two
 halves as SEPARATE processes sharing a scratch dir rather than one process
 holding both:
 
-    /Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/.venv/bin/python scripts/anima_parity.py \
+    /Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/.venv/bin/python scripts/anima_parity.py \
         --only comfy --scratch /tmp/anima_parity
     uv run python scripts/anima_parity.py --only mlx --scratch /tmp/anima_parity
 
@@ -48,7 +48,7 @@ from pathlib import Path
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI")
+COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI")
 DEFAULT_CHECKPOINT = "/Volumes/X10Pro/Images/models/diffusion_models/Anima/anime/WaiHassakuAnima.safetensors"
 
 SEED = 0

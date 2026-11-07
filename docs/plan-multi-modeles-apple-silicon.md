@@ -364,7 +364,7 @@ chemins (text encoder ET DiT) sont verifiables contre un vrai checkpoint des
 la premiere implementation** — plus de verification differee.
 
 **Reference d'implementation confirmee en local :**
-`/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/custom_nodes/gguf` (paquet `calcuis/gguf`,
+`/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/custom_nodes/gguf` (paquet `calcuis/gguf`,
 PyPI `gguf-node`, ComfyUI Registry — pas le plus connu `city96/ComfyUI-GGUF`,
 mais un vrai node communautaire maintenu, 12800 lignes). Le lecteur de cette
 reference (`gguf_connector.reader.GGUFReader`) a ete utilise directement en
@@ -599,7 +599,7 @@ qu'un faux positif).
   references". Verifie en session le 2026-09-14 (§5, Phase 6).
 - MiniMax H3 GGUF : reference d'implementation = `calcuis/gguf` (PyPI `gguf-node`,
   https://github.com/calcuis/gguf), installe localement dans
-  `/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/custom_nodes/gguf`. Lecteur + dequant
+  `/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/custom_nodes/gguf`. Lecteur + dequant
   K-quant dans `gguf_connector/reader.py`, `const.py`, `quant.py` ; loader
   diffusion_models dans `pig.py::load_gguf_sd`. Verifie en session le 2026-09-14.
 - MiniMax H3 nodes/workflow : `user/default/workflows/video_minimax_h3_t2v.json`

@@ -68,7 +68,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 MODELS_A = Path("/Volumes/X10Pro/Images/models")
-MODELS_B = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/models")
+MODELS_B = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/models")
 
 SEED = 0
 _GRID = 32  # token-grid side for the packed families -> 1024 tokens (~512px)

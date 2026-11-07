@@ -6,7 +6,7 @@ package) for this step -- there is no plain-Python version of that kernel in
 `comfy/`'s own source tree to read. `comfy_kitchen` does ship a pure-PyTorch
 "eager" backend for it though (`comfy_kitchen/backends/eager/rope.py`,
 installed in the ComfyUI venv on this machine at
-`/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/.venv/.../comfy_kitchen/`), which is
+`/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/.venv/.../comfy_kitchen/`), which is
 the actual real reference this module is ported from and verified against
 (see `tests/native/minimax_h3/test_rope.py`) -- not a formula reverse-engineered
 from the call site's comments alone, per this project's rule for any quant/math

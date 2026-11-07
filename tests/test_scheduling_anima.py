@@ -5,8 +5,8 @@ Reference values generated once against the real ComfyUI install (not importable
 here -- see tests/support/comfyui_reference_loader.py's module docstring on why the
 comfy stub and a genuine `comfy` import can't coexist in one process) via:
 
-    cd /Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI && PYTHONPATH=/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI \
-    /Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/.venv/bin/python -c "
+    cd /Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI && PYTHONPATH=/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI \
+    /Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/.venv/bin/python -c "
 import comfy.model_sampling, comfy.samplers
 ms = comfy.model_sampling.ModelSamplingDiscreteFlow()
 ms.set_parameters(shift=3.0, multiplier=1.0)

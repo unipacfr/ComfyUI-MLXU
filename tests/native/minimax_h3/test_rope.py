@@ -23,7 +23,7 @@ from support.minimax_h3_module_loader import load_native_module
 rope = load_native_module("minimax_h3.rope")
 
 _COMFYUI_VENV_SITE_PACKAGES = Path(
-    "/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/.venv/lib/python3.13/site-packages"
+    "/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/.venv/lib/python3.13/site-packages"
 )
 
 

@@ -16,7 +16,7 @@ from support.minimax_h3_module_loader import load_native_module
 rope_mod = load_native_module("minimax_h3.rope")
 text_rope_mod = load_native_module("minimax_h3.text_encoder_rope")
 
-_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI")
+_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI")
 _COMFYUI_VENV_SITE_PACKAGES = _COMFYUI_ROOT / ".venv" / "lib" / "python3.13" / "site-packages"
 
 

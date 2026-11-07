@@ -13,7 +13,7 @@ from tests.support.krea2_module_loader import load_krea2_module
 # real `torch`/`comfy` packages. Once that has happened earlier in the session, a real `comfy_api`
 # package becomes findable on disk, so a plain import here would resolve it for real instead of
 # raising ModuleNotFoundError. Filter those paths out for the duration of this test too.
-_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI")
+_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI")
 
 
 def test_plain_import_of_model_fails_outside_comfyui():

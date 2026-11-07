@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI")
+_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI")
 _COMFYUI_VENV_SITE_PACKAGES = _COMFYUI_ROOT / ".venv" / "lib" / "python3.13" / "site-packages"
 
 

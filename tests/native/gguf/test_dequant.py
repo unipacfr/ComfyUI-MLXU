@@ -25,7 +25,7 @@ GGMLQuantizationType = _reader.GGMLQuantizationType
 read_gguf_header = _reader.read_gguf_header
 dequantize_tensor = _dequant.dequantize_tensor
 
-_REFERENCE_GGUF_NODE = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI/custom_nodes/gguf")
+_REFERENCE_GGUF_NODE = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI/custom_nodes/gguf")
 
 
 def _load_reference_quant_class(name: str):

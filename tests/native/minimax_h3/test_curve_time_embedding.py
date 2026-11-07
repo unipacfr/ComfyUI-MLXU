@@ -15,7 +15,7 @@ from support.minimax_h3_module_loader import load_native_module
 model_mod = load_native_module("minimax_h3.model")
 curve_time_embedding = model_mod.curve_time_embedding
 
-_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI/MBP2026/ComfyUI")
+_COMFYUI_ROOT = Path("/Volumes/X10Pro/ComfyUI-install/MBP2026/ComfyUI")
 _COMFYUI_VENV_SITE_PACKAGES = _COMFYUI_ROOT / ".venv" / "lib" / "python3.13" / "site-packages"
 
 
