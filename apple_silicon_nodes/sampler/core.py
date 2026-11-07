@@ -279,20 +279,17 @@ class _SamplerCore:
         sigmas = calculate_sigmas(model_type, self.scheduler_name, steps, self.width, self.height)
         solver_state: dict[str, Any] = {}
 
-        # Setup TeaCache
-        teacache_state: TeaCacheState | None = None
-        if self.teacache:
-            teacache_state = TeaCacheState(
-                threshold=self.teacache_threshold,
+        # Step-skipping cache: the decision is made from the sigma change
+        # BEFORE the forward, so a hit actually skips the transformer.
+        # SeaCache is the same mechanism with its fixed documented threshold,
+        # restricted to dev models as before.
+        cache_state: TeaCacheState | None = None
+        if self.teacache or (self.seacache and model_type == "dev"):
+            cache_state = TeaCacheState(
+                threshold=self.teacache_threshold if self.teacache else 0.1,
                 warmup_steps=5,
                 final_steps=3,
             )
-
-        # SeaCache state
-        seacache_enabled = self.seacache and model_type == "dev"
-        previous_output: mx.array | None = None
-        cache_threshold = 0.1 if seacache_enabled else 100.0
-        warmup_steps = 3
 
         # Memory profiling
         mx.reset_peak_memory()
@@ -315,27 +312,12 @@ class _SamplerCore:
                 )
 
             # --- Compute transformer output ---
-            if teacache_state is not None:
-                current_output = self.transformer.predict(
-                    img=self._img_tokens(self.noise),
-                    txt=prompt_embeds,
-                    timestep=sigma_t,
-                    guidance=effective_guidance,
-                    pooled=pooled_embeds,
-                    rope=rope,
-                    ref_img=kontext_ref_packed,
-                )
-                mx.eval(current_output)
-
-                reused, reason = self._teacache_check(teacache_state, current_output, t, steps)
-
-                if reused:
-                    noise_pred = teacache_state.last_feature if teacache_state.last_feature is not None else current_output
-                    skip_step = True
-                else:
-                    skip_step = False
-                    noise_pred = current_output
-            else:
+            skip_step = False
+            noise_pred: mx.array | None = None
+            if cache_state is not None and not cache_state.should_compute(sigma_t, t, steps):
+                noise_pred = cache_state.last_output
+                skip_step = True
+            if noise_pred is None:
                 current_output = self.transformer.predict(
                     img=self._img_tokens(self.noise),
                     txt=prompt_embeds,
@@ -347,22 +329,8 @@ class _SamplerCore:
                 )
                 mx.eval(current_output)
                 noise_pred = current_output
-                skip_step = False
-
-            # SeaCache: additional skip check (only if not already skipped)
-            if not skip_step and seacache_enabled and t >= warmup_steps and previous_output is not None:
-                diff = float(mx.mean(mx.abs(current_output - previous_output)).item())
-                if diff < cache_threshold:
-                    skip_step = True
-                    noise_pred = previous_output
-                else:
-                    previous_output = current_output
-
-            if skip_step and previous_output is not None:
-                noise_pred = previous_output
-
-            if not skip_step:
-                previous_output = current_output
+                if cache_state is not None:
+                    cache_state.record(sigma_t, current_output)
 
             # denoised = x - noise_pred*sigma (same formula for every family
             # in this project, see solvers.py module docstring); solver step
@@ -444,12 +412,10 @@ class _SamplerCore:
 
         # Build acceleration summary
         accel_parts = []
-        if teacache_state is not None:
-            accel_parts.append(f"TeaCache({teacache_state.hits}h/{teacache_state.real_steps}real)")
+        if cache_state is not None:
+            accel_parts.append(f"Cache({cache_state.hits}h/{cache_state.real_steps}real)")
         if kontext_ref_packed is not None:
             accel_parts.append("Kontext(ref_latents)")
-        if seacache_enabled:
-            accel_parts.append("SeaCache")
         accel_str = "+".join(accel_parts) if accel_parts else "standard"
 
         print(f"[ASDX] Sampling complete: {total_time:.1f}s total, "
@@ -461,17 +427,6 @@ class _SamplerCore:
         bridge.clear_mlx_cache()
 
         return out_latent
-
-    @staticmethod
-    def _teacache_check(
-        state: TeaCacheState,
-        current_output: mx.array,
-        step: int,
-        total_steps: int,
-    ) -> tuple[bool, str]:
-        """Check if TeaCache allows skipping. Returns (skip, reason)."""
-        _, reused, reason = state.try_reuse(current_output, step, total_steps)
-        return reused, reason
 
     def _prepare_kontext_reference(
         self,
@@ -1256,7 +1211,7 @@ class _SamplerCore:
         sigmas = calculate_sigmas(model_type, self.scheduler_name, steps, self.width, self.height)
         solver_state: dict[str, Any] = {}
 
-        # Setup TeaCache
+        # Step-skipping cache (pre-forward decision, see sampler/cache.py)
         teacache_state: TeaCacheState | None = None
         if self.teacache:
             teacache_state = TeaCacheState(
@@ -1264,9 +1219,6 @@ class _SamplerCore:
                 warmup_steps=5,
                 final_steps=3,
             )
-
-        # SeaCache state (not supported for Krea2)
-        previous_output: mx.array | None = None
 
         # Memory profiling
         mx.reset_peak_memory()
@@ -1352,37 +1304,17 @@ class _SamplerCore:
                     mx.eval(context)
 
             # ── Compute transformer output ──────────────────────────
-            if teacache_state is not None:
-                current_output = _predict(self.noise, sigma_t)
-                mx.eval(current_output)
-
-                reused, reason = self._teacache_check(
-                    teacache_state, current_output, t, steps
-                )
-
-                if reused:
-                    noise_pred = (
-                        teacache_state.last_feature
-                        if teacache_state.last_feature is not None
-                        else current_output
-                    )
-                    skip_step = True
-                else:
-                    skip_step = False
-                    noise_pred = current_output
-            else:
+            skip_step = False
+            noise_pred: mx.array | None = None
+            if teacache_state is not None and not teacache_state.should_compute(sigma_t, t, steps):
+                noise_pred = teacache_state.last_output
+                skip_step = True
+            if noise_pred is None:
                 current_output = _predict(self.noise, sigma_t)
                 mx.eval(current_output)
                 noise_pred = current_output
-                skip_step = False
-
-            # SeaCache: not supported for Krea2 (skip)
-
-            if skip_step and previous_output is not None:
-                noise_pred = previous_output
-
-            if not skip_step:
-                previous_output = current_output
+                if teacache_state is not None:
+                    teacache_state.record(sigma_t, current_output)
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
             denoised = self.noise - noise_pred * sigma_t
@@ -1675,24 +1607,17 @@ class _SamplerCore:
                     self.transformer, self.config, self.lora_schedule, t, steps
                 )
 
-            current_output = self.transformer.predict(self.noise, context, sigma_t, img_h, img_w)
-            mx.eval(current_output)
-
-            if teacache_state is not None:
-                reused, reason = self._teacache_check(teacache_state, current_output, t, steps)
-                if reused:
-                    noise_pred = (
-                        teacache_state.last_feature
-                        if teacache_state.last_feature is not None
-                        else current_output
-                    )
-                    skip_step = True
-                else:
-                    skip_step = False
-                    noise_pred = current_output
-            else:
+            skip_step = False
+            noise_pred: mx.array | None = None
+            if teacache_state is not None and not teacache_state.should_compute(sigma_t, t, steps):
+                noise_pred = teacache_state.last_output
+                skip_step = True
+            if noise_pred is None:
+                current_output = self.transformer.predict(self.noise, context, sigma_t, img_h, img_w)
+                mx.eval(current_output)
                 noise_pred = current_output
-                skip_step = False
+                if teacache_state is not None:
+                    teacache_state.record(sigma_t, current_output)
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
             denoised = self.noise - noise_pred * sigma_t
@@ -1864,30 +1789,23 @@ class _SamplerCore:
                     self.transformer, self.config, self.lora_schedule, t, steps
                 )
 
-            current_output = self.transformer.predict(
-                img=self.noise,
-                txt=context,
-                timestep=sigma_t,
-                guidance=effective_guidance,
-                rope=rope,
-            )
-            mx.eval(current_output)
-
-            if teacache_state is not None:
-                reused, reason = self._teacache_check(teacache_state, current_output, t, steps)
-                if reused:
-                    noise_pred = (
-                        teacache_state.last_feature
-                        if teacache_state.last_feature is not None
-                        else current_output
-                    )
-                    skip_step = True
-                else:
-                    skip_step = False
-                    noise_pred = current_output
-            else:
+            skip_step = False
+            noise_pred: mx.array | None = None
+            if teacache_state is not None and not teacache_state.should_compute(sigma_t, t, steps):
+                noise_pred = teacache_state.last_output
+                skip_step = True
+            if noise_pred is None:
+                current_output = self.transformer.predict(
+                    img=self.noise,
+                    txt=context,
+                    timestep=sigma_t,
+                    guidance=effective_guidance,
+                    rope=rope,
+                )
+                mx.eval(current_output)
                 noise_pred = current_output
-                skip_step = False
+                if teacache_state is not None:
+                    teacache_state.record(sigma_t, current_output)
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
             denoised = self.noise - noise_pred * sigma_t

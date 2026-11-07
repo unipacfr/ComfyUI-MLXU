@@ -1,7 +1,7 @@
 """Caching mechanisms for the MLX sampler.
 
 Contains:
-  - TeaCacheState: output-level step skipping via accumulated L1 norm
+  - TeaCacheState: pre-forward step skipping via accumulated sigma change
 """
 
 from __future__ import annotations
@@ -14,11 +14,21 @@ import mlx.core as mx
 # ── TeaCache State ────────────────────────────────────────────────────
 
 class TeaCacheState:
-    """TeaCache state for output-level step skipping.
+    """TeaCache state for step skipping.
 
-    TeaCache works by comparing the output of consecutive transformer steps.
-    When the accumulated L1 difference stays below a threshold, the step
-    is skipped and the previous output is reused.
+    The decision is made BEFORE the forward pass, from the accumulated
+    relative change of sigma between consecutive steps: when sigma barely
+    moved, the transformer output barely moves, so the previous step's
+    output is reused and the forward is genuinely skipped. (The previous
+    implementation compared full transformer outputs AFTER the forward --
+    that could never skip anything, since the expensive work had already
+    happened, and it replaced an already-computed exact output with a
+    staler one, so it only added cost and degraded quality.)
+
+    Two-phase usage in the sampling loop:
+      1. `should_compute(sigma, step, total_steps)` decides skip/recompute.
+      2. When recomputing, `record(sigma, output)` stores the fresh output
+         and resets the accumulator.
     """
 
     def __init__(
@@ -33,8 +43,8 @@ class TeaCacheState:
         self.warmup_steps = warmup_steps
         self.final_steps = final_steps
         self.accumulated: float = 0.0
-        self.previous_probe: mx.array | None = None
-        self.last_feature: mx.array | None = None
+        self.last_sigma: float | None = None
+        self.last_output: mx.array | None = None
         self.hits: int = 0
         self.real_steps: int = 0
         self.total_steps: int = 0
@@ -52,55 +62,50 @@ class TeaCacheState:
         progress = max(0.0, min(1.0, progress))
         return self.threshold + (self.threshold_end - self.threshold) * progress
 
-    def try_reuse(
-        self,
-        current_output: mx.array,
-        step: int,
-        total_steps: int,
-    ) -> tuple[mx.array, bool, str]:
-        """Try to reuse previous output. Returns (output, skipped, reason)."""
+    def should_compute(self, sigma: float, step: int, total_steps: int) -> bool:
+        """Return True when this step needs a real forward pass."""
         self.total_steps = total_steps
 
         # Warmup: always compute
         if step <= self.warmup_steps:
-            self._record_real(current_output, step, "warmup")
-            return current_output, False, "warmup"
+            self._record_real(sigma, step, "warmup")
+            return True
 
         # Final steps: always compute for quality
         if total_steps > 0 and step > total_steps - self.final_steps:
-            self._record_real(current_output, step, "final_guard")
-            return current_output, False, "final_guard"
+            self._record_real(sigma, step, "final_guard")
+            return True
 
-        # First step: no previous to compare
-        if self.previous_probe is None:
-            self._record_real(current_output, step, "first_probe")
-            return current_output, False, "first_probe"
+        # First step: no previous sigma to compare
+        if self.last_sigma is None:
+            self._record_real(sigma, step, "first_probe")
+            return True
 
-        # Compute L1 difference
-        delta = float(mx.mean(mx.abs(current_output - self.previous_probe)).item())
-        rel_l1 = delta / (float(mx.mean(mx.abs(self.previous_probe)).item()) + 1e-6)
-
-        accumulated_next = self.accumulated + rel_l1
+        rel = abs(sigma - self.last_sigma) / (abs(self.last_sigma) + 1e-6)
+        accumulated_next = self.accumulated + rel
         threshold = self.step_threshold(step)
 
         if accumulated_next <= threshold:
-            # Skip: reuse previous output
+            # Skip: reuse the previous step's output
             self.accumulated = accumulated_next
             self.hits += 1
             self.metrics.append({
-                "step": step, "action": "reuse", "rel_l1": rel_l1,
+                "step": step, "action": "reuse", "rel_sigma": rel,
                 "accumulated": accumulated_next, "threshold": threshold,
             })
-            return self.last_feature, True, f"cache(rel_l1={rel_l1:.4f})"
+            return False
 
-        # Threshold exceeded: compute real, reset accumulator
-        self._record_real(current_output, step, "threshold")
-        return current_output, False, f"real(rel_l1={rel_l1:.4f})"
+        self._record_real(sigma, step, "threshold")
+        return True
 
-    def _record_real(self, feature: mx.array, step: int, reason: str) -> None:
-        """Record a real (non-skipped) step's output."""
-        self.previous_probe = feature
-        self.last_feature = feature
+    def record(self, sigma: float, output: mx.array) -> None:
+        """Store the freshly computed output for potential reuse on later steps."""
+        self.last_output = output
+        self.last_sigma = sigma
+
+    def _record_real(self, sigma: float, step: int, reason: str) -> None:
+        """Bookkeeping for a step that will (or must) run a real forward."""
+        self.last_sigma = sigma
         self.accumulated = 0.0
         self.real_steps += 1
         self.metrics.append({
