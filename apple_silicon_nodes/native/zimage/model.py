@@ -109,15 +109,11 @@ class JointAttention(nn.Module):
         q = apply_rope(q, freqs)
         k = apply_rope(k, freqs)
 
-        if self.n_kv_heads != self.n_heads:
-            rep = self.n_heads // self.n_kv_heads
-            k = mx.repeat(k, rep, axis=1)
-            v = mx.repeat(v, rep, axis=1)
-
+        # Fused Metal SDPA kernel (same choice as krea2/qwen/minimax): handles
+        # GQA natively (no mx.repeat of k/v needed) and softmax-accumulates in
+        # float32 internally, without materializing the [B,H,N,N] matrix.
         scale = 1.0 / math.sqrt(self.head_dim)
-        attn = (q * scale) @ k.transpose(0, 1, 3, 2)
-        attn = mx.softmax(attn.astype(mx.float32), axis=-1).astype(q.dtype)
-        out = attn @ v
+        out = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale)
         out = out.transpose(0, 2, 1, 3).reshape(B, N, self.n_heads * self.head_dim)
         return self.out(out)
 
@@ -252,6 +248,11 @@ class NextDiT(nn.Module):
             self.x_pad_token = mx.zeros((1, config.dim))
             self.cap_pad_token = mx.zeros((1, config.dim))
 
+        # RoPE tables depend only on (img grid, text length), both constant
+        # across the denoising loop -- memoize them like the other families
+        # do with an externally precomputed `rope=` argument.
+        self._rope_cache: dict[tuple[int, int, int], tuple[mx.array, mx.array]] = {}
+
     @staticmethod
     def _text_pos_ids(n: int) -> mx.array:
         """[n, 3]: axis0 = arange(n)+1 (sequential), axes1/2 = 0."""
@@ -314,8 +315,25 @@ class NextDiT(nn.Module):
         if self.config.pad_tokens_multiple is not None:
             cap_feats, _ = self._pad_tokens(cap_feats, self.cap_pad_token)
         cap_len = cap_feats.shape[1]
-        cap_pos_ids = self._text_pos_ids(cap_len)
-        cap_freqs = embed_nd(cap_pos_ids, self.config.axes_dims, self.config.rope_theta)
+
+        # pos ids and RoPE tables are pure functions of (img_h, img_w, cap_len),
+        # all constant across the sampling loop.
+        rope_key = (img_h, img_w, cap_len)
+        cached = self._rope_cache.get(rope_key)
+        if cached is not None:
+            cap_freqs, img_freqs = cached
+        else:
+            cap_pos_ids = self._text_pos_ids(cap_len)
+            cap_freqs = embed_nd(cap_pos_ids, self.config.axes_dims, self.config.rope_theta)
+            img_pos_ids = self._image_pos_ids(img_h, img_w, start_t=float(cap_len + 1))
+            if self.config.pad_tokens_multiple is not None:
+                pad_extra = (-img_h * img_w) % self.config.pad_tokens_multiple
+                if pad_extra > 0:
+                    img_pos_ids = mx.concatenate(
+                        [img_pos_ids, mx.zeros((pad_extra, 3), dtype=mx.float32)], axis=0
+                    )
+            img_freqs = embed_nd(img_pos_ids, self.config.axes_dims, self.config.rope_theta)
+            self._rope_cache[rope_key] = (cap_freqs, img_freqs)
 
         for block in self.context_refiner:
             cap_feats = block(cap_feats, cap_freqs)
@@ -326,16 +344,10 @@ class NextDiT(nn.Module):
         t_input = (1.0 - t) * self.config.time_scale
         adaln_input = self.t_embedder(timestep_embedding(t_input, 256, time_factor=1.0).astype(self.dtype))
 
-        # ── Image: embed, position (real grid, before padding), pad ──────
+        # ── Image: embed, pad (freqs already cover the padded length) ─────
         img_emb = self.x_embedder(img.astype(self.dtype))
-        img_pos_ids = self._image_pos_ids(img_h, img_w, start_t=float(cap_len + 1))
         if self.config.pad_tokens_multiple is not None:
-            img_emb, pad_extra = self._pad_tokens(img_emb, self.x_pad_token)
-            if pad_extra > 0:
-                img_pos_ids = mx.concatenate(
-                    [img_pos_ids, mx.zeros((pad_extra, 3), dtype=mx.float32)], axis=0
-                )
-        img_freqs = embed_nd(img_pos_ids, self.config.axes_dims, self.config.rope_theta)
+            img_emb, _ = self._pad_tokens(img_emb, self.x_pad_token)
 
         for block in self.noise_refiner:
             img_emb = block(img_emb, img_freqs, adaln_input=adaln_input)

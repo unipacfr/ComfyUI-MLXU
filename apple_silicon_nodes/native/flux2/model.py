@@ -70,14 +70,18 @@ def apply_rope(x: mx.array, freqs: mx.array) -> mx.array:
 
 
 def joint_attention(q: mx.array, k: mx.array, v: mx.array, freqs: mx.array) -> mx.array:
-    """Scaled dot-product attention with RoPE. q,k,v: [B,H,N,head_dim]."""
+    """Scaled dot-product attention with RoPE. q,k,v: [B,H,N,head_dim].
+
+    Uses the fused Metal SDPA kernel (same choice as krea2's SingleStreamBlock,
+    qwen_image21 and minimax_h3): it never materializes the [B,H,N,N] attention
+    matrix and accumulates softmax in float32 internally, instead of the manual
+    matmul -> cast-to-fp32 softmax -> matmul.
+    """
     B, H, N, Dh = q.shape
     q = apply_rope(q, freqs)
     k = apply_rope(k, freqs)
     scale = 1.0 / math.sqrt(Dh)
-    attn = (q * scale) @ k.transpose(0, 1, 3, 2)
-    attn = mx.softmax(attn.astype(mx.float32), axis=-1).astype(q.dtype)
-    out = attn @ v
+    out = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale)
     return out.transpose(0, 2, 1, 3).reshape(B, N, H * Dh)
 
 

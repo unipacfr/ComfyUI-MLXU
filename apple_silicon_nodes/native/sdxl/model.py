@@ -143,10 +143,11 @@ class CrossAttention(nn.Module):
         k = self.to_k(context).reshape(B, M, self.heads, self.dim_head).transpose(0, 2, 1, 3)
         v = self.to_v(context).reshape(B, M, self.heads, self.dim_head).transpose(0, 2, 1, 3)
 
+        # Fused Metal SDPA kernel (same choice as krea2/qwen/minimax/anima):
+        # no materialized [B,H,N,N] attention matrix, float32 softmax
+        # accumulation internally.
         scale = 1.0 / math.sqrt(self.dim_head)
-        attn = (q * scale) @ k.transpose(0, 1, 3, 2)
-        attn = mx.softmax(attn.astype(mx.float32), axis=-1).astype(q.dtype)
-        out = attn @ v
+        out = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale)
         out = out.transpose(0, 2, 1, 3).reshape(B, N, self.heads * self.dim_head)
         return self.to_out(out)
 
