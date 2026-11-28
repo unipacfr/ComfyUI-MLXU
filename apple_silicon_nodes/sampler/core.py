@@ -39,11 +39,12 @@ def _predict_or_reuse(
     sigma: float,
     step: int,
     total_steps: int,
+    lora_scale: float | None,
     predict: Callable[[], mx.array],
 ) -> tuple[mx.array, bool]:
     """Return (noise_pred, skipped): the cached output when the step cache
     allows a skip, else a fresh evaluated `predict()` stored for reuse."""
-    if cache is not None and not cache.should_compute(sigma, step, total_steps):
+    if cache is not None and not cache.should_compute(sigma, step, total_steps, lora_scale):
         return cache.last_output, True
     output = predict()
     mx.eval(output)
@@ -331,7 +332,7 @@ class _SamplerCore:
 
             # --- Compute transformer output ---
             noise_pred, skip_step = _predict_or_reuse(
-                cache_state, sigma_t, t, steps,
+                cache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
                 lambda: self.transformer.predict(
                     img=self._img_tokens(self.noise),
                     txt=prompt_embeds,
@@ -529,6 +530,11 @@ class _SamplerCore:
                 for a, b, scale in leaf._lora_factors:
                     out.append((id(a), id(b), scale))
         return sorted(out)
+
+    def _scheduled_lora_scale(self) -> float | None:
+        """Scale the LoRA schedule applied this step, None without a schedule."""
+        lora = (self.lora_schedule or {}).get("lora")
+        return None if lora is None else lora.scale
 
     @staticmethod
     def _update_lora_schedule(
@@ -1316,7 +1322,8 @@ class _SamplerCore:
 
             # ── Compute transformer output ──────────────────────────
             noise_pred, skip_step = _predict_or_reuse(
-                teacache_state, sigma_t, t, steps, lambda: _predict(self.noise, sigma_t)
+                teacache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
+                lambda: _predict(self.noise, sigma_t),
             )
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
@@ -1611,7 +1618,7 @@ class _SamplerCore:
                 )
 
             noise_pred, skip_step = _predict_or_reuse(
-                teacache_state, sigma_t, t, steps,
+                teacache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
                 lambda: self.transformer.predict(self.noise, context, sigma_t, img_h, img_w),
             )
 
@@ -1786,7 +1793,7 @@ class _SamplerCore:
                 )
 
             noise_pred, skip_step = _predict_or_reuse(
-                teacache_state, sigma_t, t, steps,
+                teacache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
                 lambda: self.transformer.predict(
                     img=self.noise,
                     txt=context,
