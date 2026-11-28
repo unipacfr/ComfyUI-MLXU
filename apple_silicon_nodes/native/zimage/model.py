@@ -271,16 +271,16 @@ class NextDiT(nn.Module):
         ids[:, 2] = mx.broadcast_to(cols, (h, w)).reshape(-1)
         return ids
 
-    def _pad_tokens(self, feats: mx.array, pad_token: mx.array) -> tuple[mx.array, int]:
+    def _pad_tokens(self, feats: mx.array, pad_token: mx.array) -> mx.array:
         """Append `pad_token` up to the next multiple of `pad_tokens_multiple`."""
         multiple = self.config.pad_tokens_multiple
         n = feats.shape[1]
         pad_extra = (-n) % multiple
         if pad_extra == 0:
-            return feats, 0
+            return feats
         B = feats.shape[0]
         pad = mx.broadcast_to(pad_token[None].astype(feats.dtype), (B, pad_extra, feats.shape[-1]))
-        return mx.concatenate([feats, pad], axis=1), pad_extra
+        return mx.concatenate([feats, pad], axis=1)
 
     def __call__(
         self,
@@ -313,16 +313,13 @@ class NextDiT(nn.Module):
         # ── Text: embed, pad, position, refine ──────────────────────────
         cap_feats = self.cap_embedder(context.astype(self.dtype))
         if self.config.pad_tokens_multiple is not None:
-            cap_feats, _ = self._pad_tokens(cap_feats, self.cap_pad_token)
+            cap_feats = self._pad_tokens(cap_feats, self.cap_pad_token)
         cap_len = cap_feats.shape[1]
 
         # pos ids and RoPE tables are pure functions of (img_h, img_w, cap_len),
         # all constant across the sampling loop.
         rope_key = (img_h, img_w, cap_len)
-        cached = self._rope_cache.get(rope_key)
-        if cached is not None:
-            cap_freqs, img_freqs = cached
-        else:
+        if rope_key not in self._rope_cache:
             cap_pos_ids = self._text_pos_ids(cap_len)
             cap_freqs = embed_nd(cap_pos_ids, self.config.axes_dims, self.config.rope_theta)
             img_pos_ids = self._image_pos_ids(img_h, img_w, start_t=float(cap_len + 1))
@@ -334,6 +331,7 @@ class NextDiT(nn.Module):
                     )
             img_freqs = embed_nd(img_pos_ids, self.config.axes_dims, self.config.rope_theta)
             self._rope_cache[rope_key] = (cap_freqs, img_freqs)
+        cap_freqs, img_freqs = self._rope_cache[rope_key]
 
         for block in self.context_refiner:
             cap_feats = block(cap_feats, cap_freqs)
@@ -347,7 +345,7 @@ class NextDiT(nn.Module):
         # ── Image: embed, pad (freqs already cover the padded length) ─────
         img_emb = self.x_embedder(img.astype(self.dtype))
         if self.config.pad_tokens_multiple is not None:
-            img_emb, _ = self._pad_tokens(img_emb, self.x_pad_token)
+            img_emb = self._pad_tokens(img_emb, self.x_pad_token)
 
         for block in self.noise_refiner:
             img_emb = block(img_emb, img_freqs, adaln_input=adaln_input)

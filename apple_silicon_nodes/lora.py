@@ -464,8 +464,7 @@ def _lokr_factor_pair(
             # Rebuild in float32 and round back to the file dtype once --
             # matmul directly in bf16 bakes an extra rounding on top of the
             # one this factor already got when the scale is applied below.
-            file_dtype = a_arr.dtype
-            arr = (a_arr.astype(mx.float32) @ b_arr.astype(mx.float32)).astype(file_dtype)
+            arr = (a_arr.astype(mx.float32) @ b_arr.astype(mx.float32)).astype(a_arr.dtype)
             rank = a_arr.shape[1]
         if arr.ndim != 2:
             return None
@@ -2555,7 +2554,7 @@ class ASDX_LoraLoader(io.ComfyNode):
         lora.unsupported_loha = unsupported_loha
         mx.eval(*lora.deltas.values(),
                 *(t for pair in lora.factors.values() for t in pair),
-                *(t for pair in lora.lokr_factors.values() for t in pair[:2]))
+                *(t for pair in lora.lokr_factors.values() for t in pair))
         return lora
 
     @staticmethod

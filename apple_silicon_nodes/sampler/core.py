@@ -9,7 +9,7 @@ from __future__ import annotations
 import enum
 import math
 import time
-from typing import Any
+from typing import Any, Callable
 
 import mlx.core as mx
 import numpy as np
@@ -32,6 +32,25 @@ class SamplerMode(enum.Enum):
     INPAINTING = "inpaint"
     FILL = "fill"
     DEPTH_CONTROL = "depth"
+
+
+def _predict_or_reuse(
+    cache: TeaCacheState | None,
+    sigma: float,
+    step: int,
+    total_steps: int,
+    lora_scale: float | None,
+    predict: Callable[[], mx.array],
+) -> tuple[mx.array, bool]:
+    """Return (noise_pred, skipped): the cached output when the step cache
+    allows a skip, else a fresh evaluated `predict()` stored for reuse."""
+    if cache is not None and not cache.should_compute(sigma, step, total_steps, lora_scale):
+        return cache.last_output, True
+    output = predict()
+    mx.eval(output)
+    if cache is not None:
+        cache.record(output)
+    return output, False
 
 
 class _SamplerCore:
@@ -312,15 +331,9 @@ class _SamplerCore:
                 )
 
             # --- Compute transformer output ---
-            skip_step = False
-            noise_pred: mx.array | None = None
-            if cache_state is not None and not cache_state.should_compute(
-                sigma_t, t, steps, self._scheduled_lora_scale()
-            ):
-                noise_pred = cache_state.last_output
-                skip_step = True
-            if noise_pred is None:
-                current_output = self.transformer.predict(
+            noise_pred, skip_step = _predict_or_reuse(
+                cache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
+                lambda: self.transformer.predict(
                     img=self._img_tokens(self.noise),
                     txt=prompt_embeds,
                     timestep=sigma_t,
@@ -328,11 +341,8 @@ class _SamplerCore:
                     pooled=pooled_embeds,
                     rope=rope,
                     ref_img=kontext_ref_packed,
-                )
-                mx.eval(current_output)
-                noise_pred = current_output
-                if cache_state is not None:
-                    cache_state.record(sigma_t, current_output)
+                ),
+            )
 
             # denoised = x - noise_pred*sigma (same formula for every family
             # in this project, see solvers.py module docstring); solver step
@@ -1311,19 +1321,10 @@ class _SamplerCore:
                     mx.eval(context)
 
             # ── Compute transformer output ──────────────────────────
-            skip_step = False
-            noise_pred: mx.array | None = None
-            if teacache_state is not None and not teacache_state.should_compute(
-                sigma_t, t, steps, self._scheduled_lora_scale()
-            ):
-                noise_pred = teacache_state.last_output
-                skip_step = True
-            if noise_pred is None:
-                current_output = _predict(self.noise, sigma_t)
-                mx.eval(current_output)
-                noise_pred = current_output
-                if teacache_state is not None:
-                    teacache_state.record(sigma_t, current_output)
+            noise_pred, skip_step = _predict_or_reuse(
+                teacache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
+                lambda: _predict(self.noise, sigma_t),
+            )
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
             denoised = self.noise - noise_pred * sigma_t
@@ -1616,19 +1617,10 @@ class _SamplerCore:
                     self.transformer, self.config, self.lora_schedule, t, steps
                 )
 
-            skip_step = False
-            noise_pred: mx.array | None = None
-            if teacache_state is not None and not teacache_state.should_compute(
-                sigma_t, t, steps, self._scheduled_lora_scale()
-            ):
-                noise_pred = teacache_state.last_output
-                skip_step = True
-            if noise_pred is None:
-                current_output = self.transformer.predict(self.noise, context, sigma_t, img_h, img_w)
-                mx.eval(current_output)
-                noise_pred = current_output
-                if teacache_state is not None:
-                    teacache_state.record(sigma_t, current_output)
+            noise_pred, skip_step = _predict_or_reuse(
+                teacache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
+                lambda: self.transformer.predict(self.noise, context, sigma_t, img_h, img_w),
+            )
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
             denoised = self.noise - noise_pred * sigma_t
@@ -1800,25 +1792,16 @@ class _SamplerCore:
                     self.transformer, self.config, self.lora_schedule, t, steps
                 )
 
-            skip_step = False
-            noise_pred: mx.array | None = None
-            if teacache_state is not None and not teacache_state.should_compute(
-                sigma_t, t, steps, self._scheduled_lora_scale()
-            ):
-                noise_pred = teacache_state.last_output
-                skip_step = True
-            if noise_pred is None:
-                current_output = self.transformer.predict(
+            noise_pred, skip_step = _predict_or_reuse(
+                teacache_state, sigma_t, t, steps, self._scheduled_lora_scale(),
+                lambda: self.transformer.predict(
                     img=self.noise,
                     txt=context,
                     timestep=sigma_t,
                     guidance=effective_guidance,
                     rope=rope,
-                )
-                mx.eval(current_output)
-                noise_pred = current_output
-                if teacache_state is not None:
-                    teacache_state.record(sigma_t, current_output)
+                ),
+            )
 
             # denoised = x - noise_pred*sigma (see solvers.py module docstring)
             denoised = self.noise - noise_pred * sigma_t
