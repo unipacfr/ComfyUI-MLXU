@@ -27,8 +27,7 @@ class TeaCacheState:
 
     Two-phase usage in the sampling loop:
       1. `should_compute(sigma, step, total_steps)` decides skip/recompute.
-      2. When recomputing, `record(sigma, output)` stores the fresh output
-         and resets the accumulator.
+      2. When recomputing, `record(output)` stores the fresh output.
     """
 
     def __init__(
@@ -98,10 +97,9 @@ class TeaCacheState:
         self._record_real(sigma, step, "threshold")
         return True
 
-    def record(self, sigma: float, output: mx.array) -> None:
+    def record(self, output: mx.array) -> None:
         """Store the freshly computed output for potential reuse on later steps."""
         self.last_output = output
-        self.last_sigma = sigma
 
     def _record_real(self, sigma: float, step: int, reason: str) -> None:
         """Bookkeeping for a step that will (or must) run a real forward."""
