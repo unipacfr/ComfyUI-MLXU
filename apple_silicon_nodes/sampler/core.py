@@ -314,7 +314,9 @@ class _SamplerCore:
             # --- Compute transformer output ---
             skip_step = False
             noise_pred: mx.array | None = None
-            if cache_state is not None and not cache_state.should_compute(sigma_t, t, steps):
+            if cache_state is not None and not cache_state.should_compute(
+                sigma_t, t, steps, self._scheduled_lora_scale()
+            ):
                 noise_pred = cache_state.last_output
                 skip_step = True
             if noise_pred is None:
@@ -518,6 +520,11 @@ class _SamplerCore:
                 for a, b, scale in leaf._lora_factors:
                     out.append((id(a), id(b), scale))
         return sorted(out)
+
+    def _scheduled_lora_scale(self) -> float | None:
+        """Scale the LoRA schedule applied this step, None without a schedule."""
+        lora = (self.lora_schedule or {}).get("lora")
+        return None if lora is None else lora.scale
 
     @staticmethod
     def _update_lora_schedule(
@@ -1306,7 +1313,9 @@ class _SamplerCore:
             # ── Compute transformer output ──────────────────────────
             skip_step = False
             noise_pred: mx.array | None = None
-            if teacache_state is not None and not teacache_state.should_compute(sigma_t, t, steps):
+            if teacache_state is not None and not teacache_state.should_compute(
+                sigma_t, t, steps, self._scheduled_lora_scale()
+            ):
                 noise_pred = teacache_state.last_output
                 skip_step = True
             if noise_pred is None:
@@ -1609,7 +1618,9 @@ class _SamplerCore:
 
             skip_step = False
             noise_pred: mx.array | None = None
-            if teacache_state is not None and not teacache_state.should_compute(sigma_t, t, steps):
+            if teacache_state is not None and not teacache_state.should_compute(
+                sigma_t, t, steps, self._scheduled_lora_scale()
+            ):
                 noise_pred = teacache_state.last_output
                 skip_step = True
             if noise_pred is None:
@@ -1791,7 +1802,9 @@ class _SamplerCore:
 
             skip_step = False
             noise_pred: mx.array | None = None
-            if teacache_state is not None and not teacache_state.should_compute(sigma_t, t, steps):
+            if teacache_state is not None and not teacache_state.should_compute(
+                sigma_t, t, steps, self._scheduled_lora_scale()
+            ):
                 noise_pred = teacache_state.last_output
                 skip_step = True
             if noise_pred is None:

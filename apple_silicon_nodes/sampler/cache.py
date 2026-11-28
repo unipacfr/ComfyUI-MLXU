@@ -45,6 +45,7 @@ class TeaCacheState:
         self.accumulated: float = 0.0
         self.last_sigma: float | None = None
         self.last_output: mx.array | None = None
+        self.last_lora_scale: float | None = None
         self.hits: int = 0
         self.real_steps: int = 0
         self.total_steps: int = 0
@@ -62,9 +63,17 @@ class TeaCacheState:
         progress = max(0.0, min(1.0, progress))
         return self.threshold + (self.threshold_end - self.threshold) * progress
 
-    def should_compute(self, sigma: float, step: int, total_steps: int) -> bool:
-        """Return True when this step needs a real forward pass."""
+    def should_compute(
+        self, sigma: float, step: int, total_steps: int, lora_scale: float | None = None,
+    ) -> bool:
+        """Return True when this step needs a real forward pass.
+
+        `lora_scale` is the scheduled LoRA scale applied for this step (None
+        without a schedule); any change makes the cached output stale.
+        """
         self.total_steps = total_steps
+        lora_changed = lora_scale != self.last_lora_scale
+        self.last_lora_scale = lora_scale
 
         # Warmup: always compute
         if step <= self.warmup_steps:
@@ -79,6 +88,10 @@ class TeaCacheState:
         # First step: no previous sigma to compare
         if self.last_sigma is None:
             self._record_real(sigma, step, "first_probe")
+            return True
+
+        if lora_changed:
+            self._record_real(sigma, step, "lora_scale")
             return True
 
         rel = abs(sigma - self.last_sigma) / (abs(self.last_sigma) + 1e-6)
